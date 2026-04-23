@@ -14,6 +14,7 @@
           <!-- Basic Information Section -->
           <div class="form-section">
             <h3>Basic Information</h3>
+            <div class="form-grid">
               <div class="field">
                 <label>Stage Name <span class="required">*</span></label>
                 <InputText 
