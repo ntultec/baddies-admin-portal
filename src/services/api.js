@@ -15,8 +15,8 @@ api.interceptors.request.use(
   (config) => {
     const token = localStorage.getItem('admin_token')
 
-    if (auth.token) {
-      config.headers.Authorization = `Bearer ${auth.token}`
+    if (token) {
+      config.headers.Authorization = `Bearer ${token}` // ✅ FIXED
     }
 
     console.log('➡️ API REQUEST', {
@@ -29,6 +29,7 @@ api.interceptors.request.use(
   },
   (error) => Promise.reject(error)
 )
+
 
 // ===============================
 // RESPONSE INTERCEPTOR

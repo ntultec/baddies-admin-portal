@@ -1,96 +1,3 @@
-<!-- views/Escorts.vue -->
-<script setup>
-import { ref, onMounted } from 'vue'
-import { useRouter } from 'vue-router'
-import api from '@/services/api'
-
-import Dropdown from 'primevue/dropdown'
-import Button from 'primevue/button'
-import ProgressSpinner from 'primevue/progressspinner'
-
-import EscortCard from '@/components/escorts/EscortCard.vue'
-
-const router = useRouter()
-const escorts = ref([]) // Fixed variable name - should be plural "escorts"
-const viewMode = ref('cards')
-const filter = ref(null)
-const loading = ref(false)
-const error = ref(null)
-
-const filters = [
-  { label: 'All', value: null },
-  { label: 'Active', value: 'active' },
-  { label: 'Inactive', value: 'inactive' },
-  { label: 'Verified', value: 'verified' }
-]
-
-const loadEscorts = async () => {
-  loading.value = true
-  error.value = null
-  
-  try {
-    console.log('Loading escorts...')
-    const response = await api.get('/api/admin/escorts') // Should be plural "escorts"
-    console.log('API Response:', response.data)
-    escorts.value = response.data
-    
-    // Apply frontend filtering
-    if (filter.value) {
-      escorts.value = escorts.value.filter(e => {
-        if (filter.value === 'active') return e.active === true
-        if (filter.value === 'inactive') return e.active === false
-        if (filter.value === 'verified') return e.verified === true
-        return true
-      })
-    }
-    
-    console.log('Loaded escorts:', escorts.value.length)
-  } catch (err) {
-    console.error('Error loading escorts:', err)
-    error.value = err.response?.data?.message || 'Failed to load escorts'
-  } finally {
-    loading.value = false
-  }
-}
-
-// Action methods
-const verifyEscort = async (id) => {
-  try {
-    await api.patch(`/api/admin/escorts/${id}/verify`) // Should be plural "escorts"
-    loadEscorts()
-  } catch (err) {
-    console.error('Error verifying escort:', err)
-  }
-}
-
-const toggleActive = async (id, isActive) => {
-  try {
-    await api.patch(`/api/admin/escorts/${id}/active`, { // Should be plural "escorts"
-      active: !isActive
-    })
-    loadEscorts()
-  } catch (err) {
-    console.error('Error toggling active status:', err)
-  }
-}
-
-const deleteEscort = async (id) => {
-  if (confirm('Are you sure you want to delete this escort? This action cannot be undone.')) {
-    try {
-      await api.delete(`/api/admin/escorts/${id}`) // Should be plural "escorts"
-      loadEscorts()
-    } catch (err) {
-      console.error('Error deleting escort:', err)
-    }
-  }
-}
-
-onMounted(() => {
-  console.log('Escorts component mounted')
-  loadEscorts()
-})
-</script>
-
 <template>
   <div class="page-container">
     <div class="page-header">
@@ -102,6 +9,7 @@ onMounted(() => {
         label="Add New Escort" 
         icon="pi pi-plus" 
         severity="primary"
+        @click="showAddDialog = true"
       />
     </div>
 
@@ -240,7 +148,7 @@ onMounted(() => {
       />
     </div>
 
-    <!-- Table View -->
+    <!-- Table View - UPDATED SECTION -->
     <div v-else class="table-container">
       <div class="table-wrapper">
         <table class="escort-table">
@@ -259,9 +167,10 @@ onMounted(() => {
             <tr v-for="escort in escorts" :key="escort.id">
               <td class="profile-cell">
                 <img 
-                  :src="escort.profile_image || '/placeholder.jpg'" 
+                  :src="getProfileImageUrl(escort)" 
                   :alt="escort.stage_name"
                   class="profile-avatar"
+                  @error="handleImageError"
                 />
               </td>
               <td class="name-cell">
@@ -328,8 +237,148 @@ onMounted(() => {
         </table>
       </div>
     </div>
+    <AddEscortDialog 
+      v-model:visible="showAddDialog"
+      @escort-created="loadEscorts"
+    />
   </div>
 </template>
+
+<script setup>
+import { ref, onMounted } from 'vue'
+import { useRouter } from 'vue-router'
+import api from '@/services/api'
+
+import Dropdown from 'primevue/dropdown'
+import Button from 'primevue/button'
+import ProgressSpinner from 'primevue/progressspinner'
+
+import EscortCard from '@/components/escorts/EscortCard.vue'
+import AddEscortDialog from '@/components/escorts/AddEscortDialog.vue'
+
+const router = useRouter()
+const escorts = ref([])
+const viewMode = ref('cards')
+const filter = ref(null)
+const loading = ref(false)
+const error = ref(null)
+const showAddDialog = ref(false)
+
+const filters = [
+  { label: 'All', value: null },
+  { label: 'Active', value: 'active' },
+  { label: 'Inactive', value: 'inactive' },
+  { label: 'Verified', value: 'verified' }
+]
+
+// Helper function to get profile image URL
+const getProfileImageUrl = (escort) => {
+  // Check ALL possible locations where the image might be
+  const possibleUrls = [
+    // CamelCase version (from GetProfileAsync)
+    escort.profileImage,
+    
+    // Snake_case version (from GetAllAsync)
+    escort.profile_image,
+    escort.Profile_Image,
+    
+    // If there's an images array with a profile image
+    escort.images?.find(img => img.isProfile)?.imageUrl,
+    escort.images?.find(img => img.isProfile)?.ImageUrl,
+    escort.images?.find(img => img.is_profile)?.image_url,
+    
+    // First image from images array
+    escort.images?.[0]?.imageUrl,
+    escort.images?.[0]?.ImageUrl,
+    escort.images?.[0]?.image_url,
+    
+    // Any other common variations
+    escort.avatar,
+    escort.photo,
+    escort.picture
+  ]
+  
+  // Find the first truthy URL
+  const validUrl = possibleUrls.find(url => 
+    url && typeof url === 'string' && url.trim() !== ''
+  )
+  
+  return validUrl || '/placeholder.jpg'
+}
+
+// Handle image load errors
+const handleImageError = (event) => {
+  event.target.src = '/placeholder.jpg'
+}
+
+const loadEscorts = async () => {
+  loading.value = true
+  error.value = null
+  
+  try {
+    console.log('Loading escorts...')
+    const response = await api.get('/api/admin/escorts')
+    console.log('API Response:', response.data)
+    
+    let filteredData = response.data
+    
+    // Apply frontend filtering
+    if (filter.value) {
+      filteredData = filteredData.filter(e => {
+        if (filter.value === 'active') return e.active === true
+        if (filter.value === 'inactive') return e.active === false
+        if (filter.value === 'verified') return e.verified === true
+        return true
+      })
+    }
+    
+    escorts.value = filteredData
+    console.log('Loaded escorts:', escorts.value.length)
+  } catch (err) {
+    console.error('Error loading escorts:', err)
+    error.value = err.response?.data?.message || 'Failed to load escorts'
+  } finally {
+    loading.value = false
+  }
+}
+
+// Action methods
+const verifyEscort = async (id) => {
+  try {
+    await api.patch(`/api/admin/escorts/${id}/verify`)
+    loadEscorts()
+  } catch (err) {
+    console.error('Error verifying escort:', err)
+  }
+}
+
+const toggleActive = async (id, isActive) => {
+  try {
+    await api.patch(`/api/admin/escorts/${id}/active`, {
+      active: !isActive
+    })
+    loadEscorts()
+  } catch (err) {
+    console.error('Error toggling active status:', err)
+  }
+}
+
+const deleteEscort = async (id) => {
+  if (confirm('Are you sure you want to delete this escort? This action cannot be undone.')) {
+    try {
+      await api.delete(`/api/admin/escorts/${id}`)
+      loadEscorts()
+    } catch (err) {
+      console.error('Error deleting escort:', err)
+    }
+  }
+}
+
+onMounted(() => {
+  console.log('Escorts component mounted')
+  loadEscorts()
+})
+</script>
 
 <style scoped>
 .page-container {

@@ -1,13 +1,13 @@
-<!-- components/escorts/EscortCard.vue -->
 <template>
   <div class="escort-card">
     <!-- Card Header with Image -->
     <div class="card-header">
       <div class="header-image">
         <img 
-          :src="escort.profile_image || 'https://via.placeholder.com/400x200?text=No+Image'" 
+          :src="profileImageUrl" 
           :alt="escort.stage_name"
           class="profile-image"
+          @error="handleImageError"
         />
         <div class="image-overlay">
           <span class="price-badge">${{ escort.price_per_hour }}/hr</span>
@@ -59,7 +59,7 @@
         </div>
       </div>
 
-      <!-- Action Buttons -->
+      <!-- Action Buttons with Toast Messages -->
       <div class="card-actions">
         <div class="action-group">
           <Button 
@@ -122,8 +122,9 @@
 </template>
 
 <script setup>
-import { defineProps } from 'vue'
+import { computed } from 'vue'
 import { useRouter } from 'vue-router'
+import { useToast } from 'primevue/usetoast'
 import Button from 'primevue/button'
 import api from '@/services/api'
 
@@ -136,6 +137,35 @@ const props = defineProps({
 
 const emit = defineEmits(['refresh'])
 const router = useRouter()
+const toast = useToast()
+
+// Computed property for profile image with fallback
+const profileImageUrl = computed(() => {
+  // Log to see the exact property names
+  console.log('Escort keys:', Object.keys(props.escort))
+  console.log('Profile image value:', props.escort.profile_Image)
+  
+  // Try to access the property with the exact name from the API
+  const possibleUrls = [
+    props.escort.profile_Image,
+    props.escort.profile_image,
+    props.escort.profileImage,
+    props.escort.Profile_Image,
+    props.escort['profile_image']
+  ]
+  
+  const validUrl = possibleUrls.find(url => 
+    url && typeof url === 'string' && url.trim() !== ''
+  )
+  
+  return validUrl || 'https://via.placeholder.com/400x200?text=No+Image'
+})
+
+// Handle image load errors
+const handleImageError = (event) => {
+  console.log('Image failed to load, using fallback')
+  event.target.src = 'https://via.placeholder.com/400x200?text=No+Image'
+}
 
 // Formatting functions
 const formatPhone = (phone) => {
@@ -144,20 +174,28 @@ const formatPhone = (phone) => {
 
 const formatDate = (dateString) => {
   if (!dateString) return 'Invalid Date'
-  const date = new Date(dateString)
-  return date.toLocaleDateString('en-US', { 
-    month: 'short', 
-    year: 'numeric' 
-  })
+  try {
+    const date = new Date(dateString)
+    return date.toLocaleDateString('en-US', { 
+      month: 'short', 
+      year: 'numeric' 
+    })
+  } catch (e) {
+    return 'Invalid Date'
+  }
 }
 
 const formatTime = (dateString) => {
   if (!dateString) return 'Invalid Date'
-  const date = new Date(dateString)
-  return date.toLocaleTimeString('en-US', { 
-    hour: '2-digit', 
-    minute: '2-digit' 
-  })
+  try {
+    const date = new Date(dateString)
+    return date.toLocaleTimeString('en-US', { 
+      hour: '2-digit', 
+      minute: '2-digit' 
+    })
+  } catch (e) {
+    return 'Invalid Date'
+  }
 }
 
 const truncateBio = (bio) => {
@@ -165,45 +203,94 @@ const truncateBio = (bio) => {
   return bio.length > 120 ? bio.substring(0, 120) + '...' : bio
 }
 
-// Action methods
+// Action methods with toast messages
 const verifyEscort = async () => {
   try {
     await api.patch(`/api/admin/escorts/${props.escort.id}/verify`)
+    
+    toast.add({
+      severity: 'success',
+      summary: 'Verified',
+      detail: `${props.escort.stage_name} has been verified successfully`,
+      life: 3000
+    })
+    
     emit('refresh')
   } catch (error) {
     console.error('Error verifying escort:', error)
+    toast.add({
+      severity: 'error',
+      summary: 'Verification Failed',
+      detail: error.response?.data?.message || 'Failed to verify escort',
+      life: 3000
+    })
   }
 }
 
 const toggleActive = async () => {
+  const action = props.escort.active ? 'deactivate' : 'activate'
+  
   try {
     await api.patch(`/api/admin/escorts/${props.escort.id}/active`, {
       active: !props.escort.active
     })
+    
+    toast.add({
+      severity: 'success',
+      summary: props.escort.active ? 'Deactivated' : 'Activated',
+      detail: `${props.escort.stage_name} has been ${props.escort.active ? 'deactivated' : 'activated'} successfully`,
+      life: 3000
+    })
+    
     emit('refresh')
   } catch (error) {
     console.error('Error toggling active status:', error)
+    toast.add({
+      severity: 'error',
+      summary: `${action} Failed`,
+      detail: error.response?.data?.message || `Failed to ${action} escort`,
+      life: 3000
+    })
   }
 }
 
 const viewDetails = () => {
   console.log('Clicking View for escort:', props.escort.id)
-  // router.push(`/escort/${props.escort.id}`)
   router.push({ name: 'escort-profile', params: { id: props.escort.id } })
 }
 
 const editEscort = () => {
-  // Implement edit modal
+  toast.add({
+    severity: 'info',
+    summary: 'Edit Mode',
+    detail: `Editing ${props.escort.stage_name}`,
+    life: 2000
+  })
+  // Implement edit modal or navigation
   console.log('Edit escort:', props.escort.id)
 }
 
 const deleteEscort = async () => {
-  if (confirm('Are you sure you want to delete this escort? This action cannot be undone.')) {
+  if (confirm(`Are you sure you want to delete ${props.escort.stage_name}? This action cannot be undone.`)) {
     try {
       await api.delete(`/api/admin/escorts/${props.escort.id}`)
+      
+      toast.add({
+        severity: 'success',
+        summary: 'Deleted',
+        detail: `${props.escort.stage_name} has been deleted successfully`,
+        life: 3000
+      })
+      
       emit('refresh')
     } catch (error) {
       console.error('Error deleting escort:', error)
+      toast.add({
+        severity: 'error',
+        summary: 'Delete Failed',
+        detail: error.response?.data?.message || 'Failed to delete escort',
+        life: 3000
+      })
     }
   }
 }
